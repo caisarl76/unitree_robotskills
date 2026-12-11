@@ -14,7 +14,7 @@ metadata:
 
 按照 **规划 → 测量 → 记录 → 编译导出 → 执行与检查** 完成任务。根据参考图设计笔画，测量实际布局，交付整幅编译作业和 `run.sh`。执行阶段由本地确定性代码连续运行，无需模型逐笔指挥。
 
-使用仓库中的 `unitree_gpt6.g1d_draw.src`、`robot-paint-execute` 命令和[设备配置样例](config/device.example.json)。按 [README.zh.md](README.zh.md) 从仓库根目录执行 `python -m pip install -r unitree_gpt6/g1d_draw/requirements.txt` 安装本技能依赖，并将 `unitree_gpt6/g1d_draw/scripts` 加入 `PATH`、仓库根目录加入 `PYTHONPATH`；连通性、相机、数据格式和默认姿态也见该说明。编辑和离线编译不启动硬件。后端适用于固定底座、双臂各 7 轴的 G1-D、URDF 与设备配置需匹配本机。
+使用仓库中的 `skills.g1d_draw.src`、`robot-paint-execute` 命令和[设备配置样例](config/device.example.json)。按 [README.zh.md](README.zh.md) 从仓库根目录执行 `python -m pip install -r skills/g1d_draw/requirements.txt` 安装本技能依赖，并将 `skills/g1d_draw/scripts` 加入 `PATH`、仓库根目录加入 `PYTHONPATH`；连通性、相机、数据格式和默认姿态也见该说明。编辑和离线编译不启动硬件。后端适用于固定底座、双臂各 7 轴的 G1-D、URDF 与设备配置需匹配本机。
 
 ## 默认配置与已保存数据
 

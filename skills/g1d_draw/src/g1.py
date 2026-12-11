@@ -46,7 +46,9 @@ class G1DDSBackend:
         self.device = self.config["device"]
         self.motion = self.config["motion"]
         self.gains = self.config["gains"]
-        self._internal = self.device["gripper_interface"] == "internal"
+        self._grip_mode = self.device["gripper_interface"]
+        self._internal = self._grip_mode == "internal"
+        self._dex3 = self._grip_mode == "dex3"
         self._period = 1.0 / float(self.motion["publish_hz"])
         self._timeout = float(self.motion["state_timeout_s"])
         self._lock = threading.RLock()
@@ -104,6 +106,17 @@ class G1DDSBackend:
                 if self._internal:
                     sample["grip_q2"] = _vector([motors[i].q for i in GRIP_SLOTS], 2, "grip q")
                     sample["grip_dq2"] = _vector([motors[i].dq for i in GRIP_SLOTS], 2, "grip dq")
+            elif self._dex3:
+                spec = self.device["dex3_hands"][name]
+                open_q7 = _vector(spec["open_q7"], 7, f"{name} open_q7")
+                close_q7 = _vector(spec["close_q7"], 7, f"{name} close_q7")
+                q7 = _vector([message.motor_state[i].q for i in range(7)], 7, f"{name} dex3 q")
+                dq7 = _vector([message.motor_state[i].dq for i in range(7)], 7, f"{name} dex3 dq")
+                span = close_q7 - open_q7
+                denom = float(np.dot(span, span))
+                alpha = 0.0 if denom <= 1e-12 else float(np.clip(np.dot(q7 - open_q7, span) / denom, 0.0, 1.0))
+                dalpha = 0.0 if denom <= 1e-12 else float(abs(np.dot(dq7, span)) / denom)
+                sample = _vector([5.45 * alpha, 5.45 * dalpha], 2, f"{name} dex3 grip state")
             else:
                 motor = message.states[0]
                 sample = _vector([motor.q, motor.dq], 2, f"{name} grip state")
@@ -157,10 +170,16 @@ class G1DDSBackend:
             )
             from unitree_sdk2py.idl.default import (
                 unitree_go_msg_dds__MotorCmd_,
+                unitree_hg_msg_dds__HandCmd_,
                 unitree_hg_msg_dds__LowCmd_,
             )
             from unitree_sdk2py.idl.unitree_go.msg.dds_ import MotorCmds_, MotorStates_
-            from unitree_sdk2py.idl.unitree_hg.msg.dds_ import LowCmd_, LowState_
+            from unitree_sdk2py.idl.unitree_hg.msg.dds_ import (
+                HandCmd_,
+                HandState_,
+                LowCmd_,
+                LowState_,
+            )
             from unitree_sdk2py.utils.crc import CRC
 
             self._sdk = SimpleNamespace(
@@ -170,13 +189,19 @@ class G1DDSBackend:
                 LowState=LowState_,
                 MotorCmds=MotorCmds_,
                 MotorStates=MotorStates_,
+                HandCmd=HandCmd_,
+                HandState=HandState_,
                 lowcmd=unitree_hg_msg_dds__LowCmd_,
                 motorcmd=unitree_go_msg_dds__MotorCmd_,
+                handcmd=unitree_hg_msg_dds__HandCmd_,
                 CRC=CRC,
             )
             ChannelFactoryInitialize(int(self.device["domain_id"]), self.device["interface"])
             self._subscribe(self.device["lowstate_topic"], LowState_, "arm")
-            if not self._internal:
+            if self._dex3:
+                for side in SIDES:
+                    self._subscribe(self.device["dex3_hands"][side]["state"], HandState_, side)
+            elif not self._internal:
                 for side in SIDES:
                     self._subscribe(
                         self.device["external_grippers"][side]["state"], MotorStates_, side
@@ -272,7 +297,24 @@ class G1DDSBackend:
             # Init may block; leave the callback lock available during setup.
             self._arm_publisher = self._publisher(self.device["lowcmd_topic"], self._sdk.LowCmd)
             self._grip_publishers, self._grip_messages = {}, {}
-            if not self._internal:
+            if self._dex3:
+                for index, side in enumerate(SIDES):
+                    spec = self.device["dex3_hands"][side]
+                    open_q7 = _vector(spec["open_q7"], 7, f"{side} open_q7")
+                    close_q7 = _vector(spec["close_q7"], 7, f"{side} close_q7")
+                    alpha = float(np.clip(grip[index] / 5.45, 0.0, 1.0))
+                    target_q7 = open_q7 + alpha * (close_q7 - open_q7)
+                    hcmd = self._sdk.handcmd()
+                    for m_idx in range(7):
+                        mc = hcmd.motor_cmd[m_idx]
+                        mc.mode = (m_idx & 0x0F) | (0x01 << 4) | (0x01 << 7)
+                        mc.q = float(target_q7[m_idx])
+                        mc.dq, mc.tau = 0.0, 0.0
+                        mc.kp = 2.0 if m_idx == 0 else float(self.gains["gripper_kp"][index])
+                        mc.kd = 0.5 if m_idx == 0 else float(self.gains["gripper_kd"][index])
+                    self._grip_messages[side] = hcmd
+                    self._grip_publishers[side] = self._publisher(spec["command"], self._sdk.HandCmd)
+            elif not self._internal:
                 for index, side in enumerate(SIDES):
                     motor = self._sdk.motorcmd()
                     motor.mode, motor.q, motor.dq, motor.tau = 1, float(grip[index]), 0.0, 0.0
@@ -473,3 +515,12 @@ class G1DDSBackend:
                 channel.Close()
             except BaseException as exc:
                 self._close_errors.append(f"{type(exc).__name__}: {exc}")
+
+
+def make_backend(config: dict):
+    """Pick the transport: direct rt/lowcmd (fixed base) or decoupled WBC goals (standing robot)."""
+    if config["device"].get("control_interface", "lowcmd") == "wbc":
+        from .g1_wbc import G1WBCBackend
+
+        return G1WBCBackend(config)
+    return G1DDSBackend(config)

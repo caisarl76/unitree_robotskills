@@ -11,14 +11,24 @@ import numpy as np
 
 from .config import vector
 from .job import fingerprint, matrix, validate_job
-from .storage import ControllerLease, atomic_json, claim_attempt
+from .storage import ControllerLease, atomic_json, attempt_directory, claim_attempt
 
 
-def samples(start, target, motion):
+def samples(start, target, motion, contact=False):
     """Bound every published waypoint, including transfers between batches."""
     delta = np.asarray(target) - np.asarray(start)
-    step = min(motion["max_step_rad"], motion["max_speed_rad_s"] / motion["command_hz"])
+    speed = motion["max_speed_rad_s"]
+    if contact:
+        speed = min(speed, motion["contact_speed_rad_s"])
+    step = min(motion["max_step_rad"], speed / motion["command_hz"])
     count = max(1, int(np.ceil(np.max(np.abs(delta)) / step)))
+    if motion.get("smooth_transfers") and not contact:
+        # Same straight joint path, but the speed starts and ends at zero (minimum jerk). The peak
+        # speed stays at the limit, so the move takes 1.875 times as long.
+        count = int(np.ceil(1.875 * count))
+        for s in np.arange(1, count + 1) / count:
+            yield np.asarray(start) + delta * (10 * s**3 - 15 * s**4 + 6 * s**5)
+        return
     for index in range(1, count + 1):
         yield np.asarray(start) + delta * (index / count)
 
@@ -139,8 +149,8 @@ class Executor:
         if health.get("stopped"):
             raise InterruptedError("backend stop is latched")
 
-    def _move(self, start, target):
-        for q in samples(start, target, self.config["motion"]):
+    def _move(self, start, target, contact=False):
+        for q in samples(start, target, self.config["motion"], contact):
             self._check()
             tau = vector(self.kinematics.gravity(q), 14, "gravity compensation")
             self.backend.command(q, tau)
@@ -392,9 +402,7 @@ class Executor:
             self._lease.__exit__(None, None, None)
             self._lease = None
             raise
-        self.directory = (
-            self.root_directory / "attempts" / hashlib.sha256(job["job_id"].encode()).hexdigest()
-        )
+        self.directory = attempt_directory(self.root_directory, job["job_id"])
         self._claimed = True
         try:
             atomic_json(self.directory / "job.json", job)
@@ -440,10 +448,18 @@ class Executor:
                     route="batch",
                 )
                 index = contact_index(batch)
-                starts = {stroke["start"] for stroke in batch["strokes"]}
+                contact_gates = {
+                    point_index
+                    for stroke in batch["strokes"]
+                    for point_index in (stroke["start"], stroke["end"])
+                }
                 for point_index, target in enumerate(np.asarray(batch["joint_path_q14"])):
                     self._save(action_index=point_index, dispatch_uncertain=True)
-                    self._move(previous, target)
+                    # Contact speed also for the move down to the stroke and the move up from it.
+                    # The tool touches before it arrives (pen spring, bristles): a fast landing
+                    # with tracking lag left marks up to 4.6 mm beside the stroke start.
+                    drawing = any(s["start"] <= point_index <= s["end"] + 1 for s in batch["strokes"])
+                    self._move(previous, target, contact=drawing)
                     previous = target
                     if point_index == index:
                         evidence = self._settle(
@@ -455,7 +471,7 @@ class Executor:
                         atomic_json(
                             self.directory / "contacts" / f"{batch_index:05d}.json", evidence
                         )
-                    elif point_index in starts:
+                    elif point_index in contact_gates:
                         self._settle(
                             target,
                             pose=batch["action"][point_index],

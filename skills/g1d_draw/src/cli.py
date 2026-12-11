@@ -159,10 +159,10 @@ def main(argv=None):
                     return 0 if result["state"] == "job_completed" else 1
                 finally:
                     executor.close()
-            from .g1 import G1DDSBackend
+            from .g1 import make_backend
             from .kinematics import PinocchioKinematics
 
-            return serve(Executor(config, G1DDSBackend(config), PinocchioKinematics(config)), job)
+            return serve(Executor(config, make_backend(config), PinocchioKinematics(config)), job)
         if args.command == "init-task":
             from .workflow import initialize_task
 
@@ -277,13 +277,13 @@ def main(argv=None):
         config = load_config(args.config)
         if args.command == "observe":
             from .calibration import observe_device
-            from .g1 import G1DDSBackend
+            from .g1 import make_backend
             from .kinematics import PinocchioKinematics
 
             if Path(args.output).exists():
                 raise ValueError("observation output already exists; preserve earlier measurements")
             record = observe_device(
-                config, G1DDSBackend(config), PinocchioKinematics(config), args.label
+                config, make_backend(config), PinocchioKinematics(config), args.label
             )
             atomic_json(args.output, record)
             emit({"output": args.output, "robot_commands_sent": 0, "contact_verified": False})
@@ -299,9 +299,9 @@ def main(argv=None):
                 atomic_json(args.output, probe_job)
                 emit({**report, "output": args.output})
                 return 0
-            from .g1 import G1DDSBackend
+            from .g1 import make_backend
 
-            return serve(ProbeExecutor(config, G1DDSBackend(config), model), read_json(args.probe))
+            return serve(ProbeExecutor(config, make_backend(config), model), read_json(args.probe))
         if args.command in {"status", "stop", "release"}:
             directory = Path(config["storage"]["directory"])
             status = json.loads((directory / "status.json").read_text())
@@ -361,10 +361,10 @@ def main(argv=None):
                 return 0 if result["state"] == "job_completed" else 1
             finally:
                 executor.close()
-        from .g1 import G1DDSBackend
+        from .g1 import make_backend
         from .kinematics import PinocchioKinematics
 
-        return serve(Executor(config, G1DDSBackend(config), PinocchioKinematics(config)), job)
+        return serve(Executor(config, make_backend(config), PinocchioKinematics(config)), job)
     except (ValueError, RuntimeError, OSError, ImportError, KeyError, TypeError) as exc:
         emit({"ok": False, "error": f"{type(exc).__name__}: {exc}"})
         return 1

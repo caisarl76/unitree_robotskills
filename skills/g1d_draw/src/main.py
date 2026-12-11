@@ -1,4 +1,4 @@
-"""Painting CLI: python -m unitree_gpt6.g1d_draw.src.main."""
+"""Painting CLI: python -m skills.g1d_draw.src.main."""
 
 from .cli import main
 

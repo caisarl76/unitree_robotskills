@@ -71,12 +71,16 @@ def validate_job(value):
         raise ValueError("job_id is required")
     if job.get("purpose", "painting") not in {"painting", "simulation"}:
         raise ValueError("purpose must be painting or simulation")
+    tool_kind = job.setdefault("tool_kind", "brush")
+    if tool_kind not in {"brush", "pen"}:
+        raise ValueError("tool_kind must be brush or pen")
+    is_pen = tool_kind == "pen"
     hand = job.setdefault("hand", "right")
     if hand not in {"left", "right"}:
         raise ValueError("hand must be left or right")
-    cadence = job.setdefault("reload_every", 3)
-    if type(cadence) is not int or not 1 <= cadence <= 64:
-        raise ValueError("reload_every must be an integer from 1 to 64")
+    cadence = job.setdefault("reload_every", 64 if is_pen else 3)
+    if type(cadence) is not int or not 1 <= cadence <= (100000 if is_pen else 64):
+        raise ValueError("reload_every must be a valid positive integer")
     grips = vector(job.get("grip_q2"), 2, "grip_q2")
     if np.any(grips < 0) or np.any(grips > 5.45):
         raise ValueError("Dex1 grip_q2 must use device units within 0..5.45")
@@ -85,8 +89,9 @@ def validate_job(value):
     park = matrix(job.get("park_q14"), "park_q14")
     if not isinstance(job.get("clearance_review"), str) or not job["clearance_review"].strip():
         raise ValueError("clearance_review must describe the reviewed whole-arm/tool paths")
-    if job.get("initial_brush", "clean") != "clean":
-        raise ValueError("start with a clean brush; initial loaded-color state is unsupported")
+    expected_initial = "pen" if is_pen else "clean"
+    if job.get("initial_brush", expected_initial) != expected_initial:
+        raise ValueError(f"initial_brush must be {expected_initial!r} for tool_kind={tool_kind!r}")
     batches = job.get("batches")
     if not isinstance(batches, list) or not batches:
         raise ValueError("batches must be a nonempty list")
@@ -149,13 +154,17 @@ def validate_job(value):
             stroke_ids.add(sid)
         color = batch.get("color")
         if phase == "PAINT":
+            if is_pen and loaded is None and isinstance(color, str) and color:
+                loaded = color
             if not strokes or not color or color != loaded:
                 raise ValueError("PAINT requires contact strokes and the loaded color")
             used += len(strokes)
             painted += len(strokes)
-            if used > cadence:
+            if not is_pen and used > cadence:
                 raise ValueError(f"batch {batch_number} exceeds reload_every={cadence}")
         else:
+            if is_pen:
+                raise ValueError("pen tasks must not include LOAD or WASH batches")
             if strokes:
                 raise ValueError("material actions are not painting strokes")
             index = contact_index(batch)
@@ -184,11 +193,11 @@ def validate_job(value):
             raise ValueError("clearance_m must be finite and positive")
         if actions[-1]["z"] < lift_floor(batch) - 1e-9:
             raise ValueError("batch endpoint does not provide its declared withdrawal clearance")
-    if not painted or batches[-1]["phase"] != "WASH":
+    if not painted or (not is_pen and batches[-1]["phase"] != "WASH"):
         raise ValueError("painting must contain strokes and finish with a water wash")
     if np.max(np.abs(park[0] - matrix(batches[-1]["joint_path_q14"], "last batch")[-1])) > 1e-8:
         raise ValueError("park route must start at the last lifted command")
-    job["initial_brush"] = "clean"
+    job["initial_brush"] = expected_initial
     return job
 
 

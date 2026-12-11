@@ -52,6 +52,10 @@ class ControllerLease:
         self.streams.clear()
 
 
+def attempt_directory(directory, job_id):
+    return Path(directory) / "attempts" / hashlib.sha256(job_id.encode()).hexdigest()
+
+
 def claim_attempt(directory, job_id, digest):
     folder = Path(directory) / "claims"
     folder.mkdir(parents=True, exist_ok=True)

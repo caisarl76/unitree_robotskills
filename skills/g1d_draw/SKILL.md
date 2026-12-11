@@ -14,7 +14,7 @@ Installation and commands are in the [README](README.md).
 
 Follow **plan → measure → record → compile and export → execute and inspect**. Design the composition and strokes from the reference, measure the actual setup, and deliver a complete compiled job with `run.sh`. Execution uses deterministic local code rather than model calls between strokes.
 
-Use the repository package `unitree_gpt6.g1d_draw.src`, its `robot-paint-execute` CLI, and the [configuration template](config/device.example.json). Install from the repository root with `python -m pip install -r unitree_gpt6/g1d_draw/requirements.txt`, add `unitree_gpt6/g1d_draw/scripts` to `PATH`, and add the repository root to `PYTHONPATH`; see [README.md](README.md) for installation, connectivity, cameras, schemas, and default poses. Offline editing/compilation does not start hardware. The backend is for a fixed-base G1-D with two 7-axis arms; the URDF and device configuration must match the actual robot.
+Use the repository package `skills.g1d_draw.src`, its `robot-paint-execute` CLI, and the [configuration template](config/device.example.json). Install from the repository root with `python -m pip install -r skills/g1d_draw/requirements.txt`, add `skills/g1d_draw/scripts` to `PATH`, and add the repository root to `PYTHONPATH`; see [README.md](README.md) for installation, connectivity, cameras, schemas, and default poses. Offline editing/compilation does not start hardware. The backend is for a fixed-base G1-D with two 7-axis arms; the URDF and device configuration must match the actual robot.
 
 ## Defaults and saved settings
 

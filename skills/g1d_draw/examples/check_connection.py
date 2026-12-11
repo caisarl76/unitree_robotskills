@@ -76,8 +76,8 @@ def request_camera_config(host, port=60000, timeout=5.0):
 
 def check_dds(path, interface=None, timeout=5.0):
     """Read one fresh feedback sample; neither acquire nor command is called."""
-    from unitree_gpt6.g1d_draw.src.config import load_config
-    from unitree_gpt6.g1d_draw.src.g1 import WAIST_Q3_SLOTS, G1DDSBackend
+    from skills.g1d_draw.src.config import load_config
+    from skills.g1d_draw.src.g1 import WAIST_Q3_SLOTS, G1DDSBackend
 
     config = load_config(path)
     if interface:

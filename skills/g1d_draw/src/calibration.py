@@ -179,6 +179,9 @@ def _components(value, purpose):
         or not isinstance(robot, dict)
     ):
         raise ValueError("brush, materials and robot must be objects")
+    tool_kind = brush.get("tool_kind", "brush")
+    if tool_kind not in ("brush", "pen"):
+        raise ValueError("brush.tool_kind must be brush or pen")
     _evidence(brush, purpose, "brush")
     _array(brush.get("rpy_rad"), (3,), "brush.rpy_rad")
     for name in ("width_m", "max_stroke_length_m", "clearance_m"):
@@ -202,6 +205,10 @@ def _components(value, purpose):
         raise ValueError("robot.clearance_review is required")
     if "transfer_z_m" in robot:
         _number(robot["transfer_z_m"], "robot.transfer_z_m")
+    if tool_kind == "pen":
+        if materials:
+            raise ValueError("pen tasks must have empty materials={}")
+        return
     if "water" not in materials or len(materials) < 2:
         raise ValueError("materials requires water and at least one pigment")
     for color, station in materials.items():

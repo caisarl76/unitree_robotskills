@@ -188,7 +188,7 @@ def main(argv=None):
     except ImportError as exc:
         print(
             f"{exc}. From the repository root, run: "
-            "python -m pip install -r unitree_gpt6/g1d_draw/requirements.txt",
+            "python -m pip install -r skills/g1d_draw/requirements.txt",
             file=sys.stderr,
         )
         return 1

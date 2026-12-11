@@ -2,10 +2,10 @@
 
 import argparse
 
-from unitree_gpt6.g1d_draw.src import Executor, load_config, load_job
-from unitree_gpt6.g1d_draw.src.cli import serve
-from unitree_gpt6.g1d_draw.src.g1 import G1DDSBackend
-from unitree_gpt6.g1d_draw.src.kinematics import PinocchioKinematics
+from skills.g1d_draw.src import Executor, load_config, load_job
+from skills.g1d_draw.src.cli import serve
+from skills.g1d_draw.src.g1 import G1DDSBackend
+from skills.g1d_draw.src.kinematics import PinocchioKinematics
 
 
 def main(argv=None):

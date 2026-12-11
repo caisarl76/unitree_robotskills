@@ -15,7 +15,7 @@ import numpy as np
 from .config import vector, waist_vector
 from .job import POSE_KEYS, fingerprint, matrix
 from .runner import Executor, samples
-from .storage import ControllerLease, atomic_json, claim_attempt
+from .storage import ControllerLease, atomic_json, attempt_directory, claim_attempt
 
 FORMAT = "astra-paint-probe/v1"
 
@@ -264,9 +264,7 @@ class ProbeExecutor(Executor):
             self._lease.__exit__(None, None, None)
             self._lease = None
             raise
-        self.directory = (
-            self.root_directory / "attempts" / hashlib.sha256(probe["job_id"].encode()).hexdigest()
-        )
+        self.directory = attempt_directory(self.root_directory, probe["job_id"])
         self._claimed = True
         try:
             atomic_json(self.directory / "probe.json", probe)

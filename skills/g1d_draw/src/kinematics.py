@@ -30,6 +30,9 @@ ARM_JOINT_NAMES = tuple(
 )
 
 
+LIMIT_MARGIN_RAD = 0.02  # IK solutions stay this far inside the URDF joint limits
+
+
 def _vector(value, length, label):
     result = np.asarray(value, dtype=float)
     if result.shape != (length,) or not np.isfinite(result).all():
@@ -172,6 +175,42 @@ class PinocchioKinematics:
                 np.asarray(self.data.oMf[self._frames[hand]].homogeneous).copy() @ self._tools[hand]
             )
 
+    def frame_pose(self, name):
+        """Pose of a model frame in the base frame, at the reference non-arm positions."""
+        frame_id = self.model.getFrameId(name)
+        if frame_id >= self.model.nframes:
+            raise ValueError(f"Unknown frame: {name}")
+        with self._lock:
+            self._pin.framesForwardKinematics(self.model, self.data, self._base_q)
+            return np.asarray(self.data.oMf[frame_id].homogeneous).copy()
+
+    def shift_base(self, q14, delta, hand, iterations=10):
+        """Arm joints that put the hand at `delta @ fk(q14)`: the same pose after the base moved.
+
+        Returns (q14, left_over_m). Damped Newton steps from q14, so the answer changes
+        smoothly with `delta`. Ten steps: near the edge of reach four were not enough (3 mm left). The arm is clipped to its limits; `left_over_m` is the tool
+        position error that remains (limits, or a shift too large for the steps).
+        """
+        pin, active, frame = self._pin, self._arm_slice(hand), self._frames[hand]
+        columns = self._v_indices[active]
+        result = _vector(q14, 14, "arm configuration")
+        result[active] = np.clip(result[active], self.lower[active], self.upper[active])
+        full = self._base_q.copy()
+        with self._lock:
+            full[self._q_indices] = result
+            pin.framesForwardKinematics(self.model, self.data, full)
+            target = pin.SE3(np.asarray(delta, dtype=float)) * self.data.oMf[frame]
+            for _ in range(iterations):
+                error = pin.log6(self.data.oMf[frame].actInv(target)).vector
+                jacobian = pin.computeFrameJacobian(self.model, self.data, full, frame, pin.LOCAL)[:, columns]
+                step = jacobian.T @ np.linalg.solve(jacobian @ jacobian.T + 1e-6 * np.eye(6), error)
+                result[active] = np.clip(result[active] + step, self.lower[active], self.upper[active])
+                full[self._q_indices] = result
+                pin.framesForwardKinematics(self.model, self.data, full)
+            tool = self._tools[hand]
+            left_over = (self.data.oMf[frame].homogeneous @ tool - target.homogeneous @ tool)[:3, 3]
+        return result, float(np.linalg.norm(left_over))
+
     def gravity(self, q14):
         full = self._configuration(q14)
         with self._lock:
@@ -215,10 +254,13 @@ class PinocchioKinematics:
                 self._error(candidate, target, hand) / scale, 1e-4 * (values - seed[active])
             ]
 
+        # Keep IK targets off the joint limits. A target exactly on a limit makes the
+        # measured joint cross it by tracking error, and _checked_q14 then aborts the job.
+        lower, upper = self.lower[active] + LIMIT_MARGIN_RAD, self.upper[active] - LIMIT_MARGIN_RAD
         solved = least_squares(
             residual,
-            seed[active],
-            bounds=(self.lower[active], self.upper[active]),
+            np.clip(seed[active], lower, upper),
+            bounds=(lower, upper),
             max_nfev=500,
             ftol=1e-10,
             xtol=1e-10,

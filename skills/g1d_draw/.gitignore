@@ -8,3 +8,5 @@ runtime/
 offline-demo/
 my-task/
 ready/
+mujoco_sim/models/
+

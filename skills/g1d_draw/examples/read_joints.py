@@ -13,9 +13,9 @@ from pathlib import Path
 
 import numpy as np
 
-from unitree_gpt6.g1d_draw.src.config import load_config
-from unitree_gpt6.g1d_draw.src.g1 import ARM_SLOTS, GRIP_SLOTS, WAIST_Q3_SLOTS, G1DDSBackend
-from unitree_gpt6.g1d_draw.src.kinematics import ARM_JOINT_NAMES
+from skills.g1d_draw.src.config import load_config
+from skills.g1d_draw.src.g1 import ARM_SLOTS, GRIP_SLOTS, WAIST_Q3_SLOTS, G1DDSBackend
+from skills.g1d_draw.src.kinematics import ARM_JOINT_NAMES
 
 
 def utc_now():

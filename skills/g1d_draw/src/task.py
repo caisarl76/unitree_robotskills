@@ -107,6 +107,9 @@ def _checked_inputs(strokes, calibration):
         raise ValueError("strokes must be a nonempty list")
     checked, identifiers = [], set()
     brush_width = calibration["brush"]["width_m"]
+    is_pen = calibration["brush"].get("tool_kind", "brush") == "pen"
+    if is_pen and len(palette) != 1:
+        raise ValueError("pen tasks require a single ink color in palette")
     _, _, edge_v_metric, edge_u_metric = _paper_metric(calibration)
     for path in paths:
         if not isinstance(path, dict):
@@ -118,7 +121,7 @@ def _checked_inputs(strokes, calibration):
         if (
             not isinstance(color, str)
             or color not in palette
-            or color not in calibration["materials"]
+            or (not is_pen and color not in calibration["materials"])
         ):
             raise ValueError(f"stroke {identifier} needs a palette color and calibrated material")
         width = max(
@@ -224,10 +227,11 @@ def build_plan(strokes: dict, calibration: dict, job_id: str) -> dict:
     calibration, paths = _checked_inputs(strokes, calibration)
     if not isinstance(job_id, str) or not job_id.strip():
         raise ValueError("job_id must be a nonempty string")
-    cadence = strokes.get("reload_every", 3)
-    if type(cadence) is not int or not 1 <= cadence <= 64:
-        raise ValueError("reload_every must be an integer from 1 to 64")
     robot, brush, materials = (calibration[key] for key in ("robot", "brush", "materials"))
+    is_pen = brush.get("tool_kind", "brush") == "pen"
+    cadence = strokes.get("reload_every", 64 if is_pen else 3)
+    if type(cadence) is not int or not 1 <= cadence <= (100000 if is_pen else 64):
+        raise ValueError("reload_every must be a valid positive integer")
     spacing = _number(
         strokes.get("stroke_sample_spacing_m", min(brush["width_m"] / 2, 0.003)),
         "stroke_sample_spacing_m",
@@ -239,8 +243,10 @@ def build_plan(strokes: dict, calibration: dict, job_id: str) -> dict:
         map_paper(calibration, uv)[2]
         for uv in ([0.0, 0.0], [width, 0.0], [0.0, height], [width, height])
     )
-    material_ceiling = max(
-        point["z"] for material in materials.values() for point in material["action"]
+    material_ceiling = (
+        max(point["z"] for material in materials.values() for point in material["action"])
+        if materials
+        else -math.inf
     )
     if transfer <= max(paper_ceiling + brush["clearance_m"], material_ceiling):
         raise ValueError(
@@ -275,12 +281,15 @@ def build_plan(strokes: dict, calibration: dict, job_id: str) -> dict:
         parts = _split_path(path["xyz"], brush["max_stroke_length_m"])
         for part_index, points in enumerate(parts, 1):
             color = path["color"]
-            if loaded is not None and loaded != color:
-                add_material("water", "WASH")
-                loaded, used = None, 0
-            if loaded != color or used >= cadence:
-                add_material(color, "LOAD")
-                loaded, used = color, 0
+            if not is_pen:
+                if loaded is not None and loaded != color:
+                    add_material("water", "WASH")
+                    loaded, used = None, 0
+                if loaded != color or used >= cadence:
+                    add_material(color, "LOAD")
+                    loaded, used = color, 0
+            else:
+                loaded = color
             contact = [_pose(xyz, brush["rpy_rad"]) for xyz in _sample_contact(points, spacing)]
             lift_z = max(point["z"] for point in contact) + brush["clearance_m"]
             batches.append(
@@ -313,14 +322,16 @@ def build_plan(strokes: dict, calibration: dict, job_id: str) -> dict:
                 }
             )
             used, actual_count = used + 1, actual_count + 1
-    add_material("water", "WASH")
+    if not is_pen:
+        add_material("water", "WASH")
     plan = {
         "format": FORMAT,
         "job_id": job_id,
         "purpose": calibration["purpose"],
+        "tool_kind": "pen" if is_pen else "brush",
         "hand": robot["hand"],
         "reload_every": cadence,
-        "initial_brush": "clean",
+        "initial_brush": "pen" if is_pen else "clean",
         "grip_q2": copy.deepcopy(robot["grip_q2"]),
         "waist_q3": copy.deepcopy(robot["waist_q3"]),
         "entry_q14": copy.deepcopy(robot["entry_q14"]),
@@ -612,7 +623,7 @@ def export_task(
         "#!/usr/bin/env python3\n"
         '"""Rebuild the offline plan; the fixed executable job is unchanged."""\n'
         "import argparse\nimport json\nfrom pathlib import Path\n"
-        "from unitree_gpt6.g1d_draw.src.task import build_plan\n\n"
+        "from skills.g1d_draw.src.task import build_plan\n\n"
         "base = Path(__file__).resolve().parent\n"
         "parser = argparse.ArgumentParser(description=__doc__)\n"
         "parser.add_argument('--output', type=Path, default=base / 'plan.rebuilt.json')\n"
